@@ -1,0 +1,67 @@
+# Portainer stack for Rootprint (logs/OTLP observability)
+# Docs: https://docs.rootprint.io/install/docker-compose
+
+services:
+  rootprint-db:
+    image: postgres:17
+    container_name: rootprint-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rootprint
+      POSTGRES_PASSWORD: ${ROOTPRINT_DB_PASSWORD:-rootprint}
+      POSTGRES_DB: rootprint
+    volumes:
+      - rootprint-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rootprint"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - lovely-swarm
+
+  rootprint-quickwit:
+    image: quickwit/quickwit:v0.9.1
+    container_name: rootprint-quickwit
+    restart: unless-stopped
+    volumes:
+      - rootprint-quickwit:/quickwit/qwdata
+    command: ["run"]
+    healthcheck:
+      test: ["CMD-SHELL", 'bash -c "echo > /dev/tcp/localhost/7280"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lovely-swarm
+
+  rootprint:
+    image: ghcr.io/rootprint/rootprint:latest
+    container_name: rootprint
+    restart: unless-stopped
+    depends_on:
+      rootprint-db:
+        condition: service_healthy
+      rootprint-quickwit:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://rootprint:${ROOTPRINT_DB_PASSWORD:-rootprint}@rootprint-db:5432/rootprint
+      QUICKWIT_URL: http://rootprint-quickwit:7280
+      ORIGIN: ${ROOTPRINT_ORIGIN:-http://100.80.203.27:8282}
+    ports:
+      - "8282:8282" # Access over Tailscale: http://100.80.203.27:8282
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:8282/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - lovely-swarm
+
+volumes:
+  rootprint-db:
+  rootprint-quickwit:
+
+networks:
+  lovely-swarm:
+    external: true

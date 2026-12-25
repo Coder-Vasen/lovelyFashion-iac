@@ -1,0 +1,53 @@
+# Portainer Swarm stack: Lovely Fashion Suite
+# Zero-downtime rolling updates + load balancing across 2 web replicas.
+# Attached to `lovely-swarm` (shared with NPM, Redis, Rootprint, Supabase).
+
+x-common-env: &common-env
+  NODE_ENV: production
+  DATABASE_URL: ${DATABASE_URL}
+  STORAGE_ENDPOINT: ${STORAGE_ENDPOINT}
+  STORAGE_REGION: ${STORAGE_REGION}
+  STORAGE_BUCKET: ${STORAGE_BUCKET}
+  STORAGE_ACCESSKEY_ID: ${STORAGE_ACCESSKEY_ID}
+  STORAGE_SECRET_ACCESSKEY: ${STORAGE_SECRET_ACCESSKEY}
+
+services:
+  web:
+    image: ${IMAGE_REPO:-ap-mumbai-1.ocir.io/${OCI_NAMESPACE}/lovelyfashion-suite}:${IMAGE_TAG:-dev}
+    environment:
+      <<: *common-env
+      PORT: "3000"
+      HOSTNAME: "0.0.0.0"
+      OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-}
+      POS_OTEL_SERVICE_NAME: ${POS_OTEL_SERVICE_NAME:-pos-api}
+      POS_WEB_OTEL_SERVICE_NAME: ${POS_WEB_OTEL_SERVICE_NAME:-pos-web}
+      POS_WEB_TELEMETRY_ENABLED: ${POS_WEB_TELEMETRY_ENABLED:-true}
+    deploy:
+      replicas: 2
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+    networks:
+      - lovely-swarm
+
+  worker:
+    image: ${IMAGE_REPO:-ap-mumbai-1.ocir.io/${OCI_NAMESPACE}/lovelyfashion-suite}:${IMAGE_TAG:-dev}
+    entrypoint: ["bun"]
+    command: ["run", "worker"]
+    healthcheck:
+      disable: true
+    environment:
+      <<: *common-env
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+    networks:
+      - lovely-swarm
+
+networks:
+  lovely-swarm:
+    external: true
